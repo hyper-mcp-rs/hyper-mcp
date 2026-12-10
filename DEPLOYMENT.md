@@ -216,6 +216,67 @@ resource "google_cloud_run_service" "hyper_mcp" {
 }
 ```
 
+## Floo
+
+[Floo](https://getfloo.com) runs web apps in production for agents, with hosting, managed Postgres, auth, scheduled jobs, file storage, secrets/env, and logs managed through its MCP server and API. You can deploy the hyper-mcp container on Floo the same way as on GCP Cloud Run above: same image, same config file, same port.
+
+### Prerequisites
+- A Floo account and API key
+- An agent (or MCP client) connected to Floo's remote MCP server at `https://api.getfloo.com/mcp` (Streamable HTTP), authenticated with OAuth or with your API key as a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "floo": {
+      "url": "https://api.getfloo.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FLOO_KEY}"
+      }
+    }
+  }
+}
+```
+
+Keep the key itself in your client's secret store or environment as `FLOO_KEY`; do not commit it. See the [Floo MCP guide](https://getfloo.com/docs/guides/mcp) for setup. Floo offers a 7-day free trial.
+
+### Configuration
+
+1. Create a `config.json` with the plugins you want to serve, as in the Docker and Cloud Run sections:
+
+```json
+{
+  "plugins": {
+    "time": {
+      "url": "oci://ghcr.io/hyper-mcp-rs/time-plugin:latest"
+    },
+    "qr_code": {
+      "url": "oci://ghcr.io/hyper-mcp-rs/qrcode-plugin:latest"
+    }
+  }
+}
+```
+
+Keep credentials out of this file. For private registries or plugins that need API tokens, store those values as Floo secrets/env vars on the app instead of in `config.json` or in the image, and reference them from each plugin's `runtime_config` (see [RUNTIME_CONFIG.md](./RUNTIME_CONFIG.md)).
+
+2. Ask your agent to create a Floo app from this repo's `Dockerfile` (or the published `ghcr.io/hyper-mcp-rs/hyper-mcp:latest` image), include `config.json` at `/app/config.json`, and start it with the same arguments as the Cloud Run deployment:
+
+```sh
+hyper-mcp \
+    --transport streamable-http \
+    --bind-address 0.0.0.0:3001 \
+    --config-file /app/config.json
+```
+
+The service will be deployed with:
+- Port 3001 exposed
+- Config file at `/app/config.json`
+- Bound to 0.0.0.0:3001
+- Secrets and env vars managed by Floo, with logs available through Floo
+
+### Accessing the Service
+
+After deployment, Floo returns the app's public URL. Point your MCP client at that URL using the streamable-http transport, and the plugins from `config.json` will be available as tools. Treat that URL as public, as with the Cloud Run deployment above: only enable plugins you are comfortable exposing, and keep plugin credentials in Floo secrets rather than in the config file.
+
 ## Production Security Considerations
 
 ### Authentication Best Practices
